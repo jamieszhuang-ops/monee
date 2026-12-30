@@ -286,25 +286,32 @@ function render() {
   `).join('');
 }
 
+
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, c => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;',
-    '"':'&quot;', "'":'&#39;'
+    '&':'&amp;',
+    '<':'&lt;',
+    '>':'&gt;',
+    '"':'&quot;',
+    "'":'&#39;'
   })[c]);
 }
-</script></script>
+
+</script>
 
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
-      .then(() => console.log('Monee offline mode ready'))
-      .catch(error => console.error('Service Worker error:', error));
+      .then(registration => {
+        console.log('Monee Service Worker ready:', registration.scope);
+      })
+      .catch(error => {
+        console.error('Service Worker error:', error);
+      });
   });
 }
 </script>
 
-</body>
-</html>
 </body>
 </html>
