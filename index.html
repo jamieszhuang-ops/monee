@@ -1,0 +1,292 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#ffffff">
+<title>Monee - 我的记账本</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f7f7f7;
+  color: #292929;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.container {
+  max-width: 520px;
+  margin: auto;
+  padding: 24px 18px 50px;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 25px;
+}
+.logo { font-size: 25px; font-weight: 750; }
+.logo span { color: #e58b94; }
+.date { color: #888; font-size: 13px; }
+.summary {
+  background: #fff;
+  border-radius: 18px;
+  padding: 23px;
+  box-shadow: 0 2px 12px #00000008;
+}
+.summary-label { color: #888; font-size: 13px; }
+.balance { font-size: 35px; font-weight: 700; margin: 12px 0 22px; }
+.summary-row { display: flex; gap: 20px; }
+.summary-item { flex: 1; }
+.summary-item small { color: #999; }
+.summary-item strong { display: block; margin-top: 7px; font-size: 17px; }
+.income { color: #40a782; }
+.expense { color: #e47e80; }
+.section-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 28px 0 15px;
+}
+.form {
+  background: white;
+  border-radius: 16px;
+  padding: 18px;
+}
+.tabs { display: flex; gap: 10px; margin-bottom: 17px; }
+.tabs button {
+  flex: 1; border: 0; padding: 11px;
+  border-radius: 10px; background: #f3f3f3;
+  color: #666; font-size: 15px;
+}
+.tabs button.active { background: #fcebed; color: #d66f7c; font-weight: 700; }
+input, select {
+  width: 100%; padding: 13px;
+  border: 1px solid #eee; border-radius: 10px;
+  margin-bottom: 12px; font-size: 15px;
+  background: #fff; color: #333;
+}
+.save {
+  width: 100%; border: 0; padding: 14px;
+  border-radius: 10px; background: #e58b94;
+  color: white; font-size: 16px; font-weight: 600;
+}
+.transaction {
+  display: flex; justify-content: space-between;
+  align-items: center; padding: 16px 2px;
+  border-bottom: 1px solid #eee;
+}
+.transaction-name { font-weight: 600; }
+.transaction-date { color: #aaa; font-size: 12px; margin-top: 5px; }
+.transaction-right { text-align: right; }
+.transaction-amount { font-weight: 700; }
+.delete {
+  border: 0; background: transparent;
+  color: #aaa; font-size: 12px; margin-top: 5px;
+}
+.empty { text-align: center; color: #aaa; padding: 30px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo"><span>✿</span> monee</div>
+    <div class="date" id="today"></div>
+  </header>
+
+  <div class="summary">
+    <div class="summary-label">当前结余</div>
+    <div class="balance" id="balance">¥0.00</div>
+    <div class="summary-row">
+      <div class="summary-item">
+        <small>本月收入</small>
+        <strong class="income" id="income">+¥0.00</strong>
+      </div>
+      <div class="summary-item">
+        <small>本月支出</small>
+        <strong class="expense" id="expense">-¥0.00</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">记一笔</div>
+  <div class="form">
+    <div class="tabs">
+      <button id="expenseTab" class="active" onclick="setType('expense')">支出</button>
+      <button id="incomeTab" onclick="setType('income')">收入</button>
+    </div>
+    <input id="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="输入金额">
+    <select id="category">
+      <option>餐饮</option>
+      <option>购物</option>
+      <option>交通</option>
+      <option>住房</option>
+      <option>娱乐</option>
+      <option>医疗</option>
+      <option>学习</option>
+      <option>工资</option>
+      <option>奖金</option>
+      <option>其他</option>
+    </select>
+    <input id="note" type="text" placeholder="备注（选填）">
+    <input id="recordDate" type="date">
+    <button class="save" onclick="addRecord()">保存记录</button>
+  </div>
+
+  <div class="section-title">最近记录</div>
+  <div id="records"></div>
+</div>
+
+<script>
+let db;
+let currentType = 'expense';
+let transactions = [];
+
+document.getElementById('today').textContent =
+  new Date().toLocaleDateString('zh-CN');
+
+document.getElementById('recordDate').value =
+  new Date().toLocaleDateString('sv-SE');
+
+const request = indexedDB.open('MoneeDatabase', 1);
+
+request.onupgradeneeded = function(event) {
+  db = event.target.result;
+  db.createObjectStore('transactions', {
+    keyPath: 'id',
+    autoIncrement: true
+  });
+};
+
+request.onsuccess = function(event) {
+  db = event.target.result;
+  loadRecords();
+};
+
+request.onerror = function() {
+  alert('数据库打开失败，请更换浏览器后重试。');
+};
+
+function setType(type) {
+  currentType = type;
+  document.getElementById('expenseTab').classList.toggle('active', type === 'expense');
+  document.getElementById('incomeTab').classList.toggle('active', type === 'income');
+
+  const categories = type === 'expense'
+    ? ['餐饮','购物','交通','住房','娱乐','医疗','学习','其他']
+    : ['工资','奖金','投资收益','兼职','其他'];
+
+  document.getElementById('category').innerHTML =
+    categories.map(c => `<option>${c}</option>`).join('');
+}
+
+function addRecord() {
+  const amount = Number(document.getElementById('amount').value);
+  const category = document.getElementById('category').value;
+  const note = document.getElementById('note').value.trim();
+  const date = document.getElementById('recordDate').value;
+
+  if (!Number.isFinite(amount) || amount <= 0 || !date) {
+    alert('请输入正确的金额和日期');
+    return;
+  }
+
+  const record = {
+    type: currentType,
+    amount: Math.round(amount * 100) / 100,
+    category,
+    note,
+    date
+  };
+
+  const tx = db.transaction('transactions', 'readwrite');
+  tx.objectStore('transactions').add(record);
+
+  tx.oncomplete = function() {
+    document.getElementById('amount').value = '';
+    document.getElementById('note').value = '';
+    loadRecords();
+  };
+}
+
+function loadRecords() {
+  const tx = db.transaction('transactions', 'readonly');
+  const request = tx.objectStore('transactions').getAll();
+
+  request.onsuccess = function() {
+    transactions = request.result.sort((a,b) =>
+      b.date.localeCompare(a.date) || b.id - a.id
+    );
+    render();
+  };
+}
+
+function deleteRecord(id) {
+  if (!confirm('确定删除这条记录吗？')) return;
+
+  const tx = db.transaction('transactions', 'readwrite');
+  tx.objectStore('transactions').delete(id);
+  tx.oncomplete = loadRecords;
+}
+
+function money(value) {
+  return '¥' + value.toFixed(2);
+}
+
+function render() {
+  const now = new Date();
+  const month = now.toLocaleDateString('sv-SE').slice(0,7);
+  const monthly = transactions.filter(t => t.date.startsWith(month));
+
+  const income = monthly
+    .filter(t => t.type === 'income')
+    .reduce((s,t) => s + t.amount, 0);
+
+  const expense = monthly
+    .filter(t => t.type === 'expense')
+    .reduce((s,t) => s + t.amount, 0);
+
+  const allIncome = transactions
+    .filter(t => t.type === 'income')
+    .reduce((s,t) => s + t.amount, 0);
+
+  const allExpense = transactions
+    .filter(t => t.type === 'expense')
+    .reduce((s,t) => s + t.amount, 0);
+
+  document.getElementById('balance').textContent =
+    money(allIncome - allExpense);
+  document.getElementById('income').textContent = '+' + money(income);
+  document.getElementById('expense').textContent = '-' + money(expense);
+
+  const container = document.getElementById('records');
+
+  if (!transactions.length) {
+    container.innerHTML = '<div class="empty">还没有记账记录，记下第一笔吧。</div>';
+    return;
+  }
+
+  container.innerHTML = transactions.map(t => `
+    <div class="transaction">
+      <div>
+        <div class="transaction-name">${escapeHTML(t.category)}</div>
+        <div class="transaction-date">${escapeHTML(t.date)} ${escapeHTML(t.note)}</div>
+      </div>
+      <div class="transaction-right">
+        <div class="transaction-amount ${t.type}">
+          ${t.type === 'income' ? '+' : '-'}${money(t.amount)}
+        </div>
+        <button class="delete" onclick="deleteRecord(${t.id})">删除</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;',
+    '"':'&quot;', "'":'&#39;'
+  })[c]);
+}
+</script>
+</body>
+</html>
